@@ -3,400 +3,324 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>지출 전용 가계부 (할부 기능 포함)</title>
+    <meta name="theme-color" content="#17594a">
+    <title>지출 전용 가계부</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
     <style>
-        /* 기본 스타일 및 폰트 설정 */
-        body { font-family: 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; background-color: #f4f7f6; margin: 0; padding: 20px; }
-        
-        /* 공통 카드 스타일 */
-        .card { background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
+        /* 색상: 만원권 초록(기본), 오만원권 황색(할부), 오천원권 적색(삭제/오류) */
+        :root {
+            --green: #17594a;
+            --green-dark: #0f4236;
+            --green-soft: #dfece7;
+            --ochre: #7a5000;
+            --ochre-soft: #fbeecb;
+            --red: #b03a25;
+            --ink: #1c2b28;
+            --muted: #586864;
+            --line: #d5dfdb;
+            --bg: #edf2f0;
+        }
+
+        * { box-sizing: border-box; }
+        body { font-family: 'IBM Plex Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; color: var(--ink); background: var(--bg); margin: 0; padding: 20px; line-height: 1.5; }
+        h1, h2, h3, h4, p, ul { margin: 0; padding: 0; }
+        ul { list-style: none; }
 
         /* 데스크톱 레이아웃 */
-        .layout-wrapper { 
-            display: grid; 
-            grid-template-columns: 1fr 350px; 
-            grid-template-areas: 
+        .layout-wrapper {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 350px;
+            grid-template-rows: auto auto 1fr;
+            grid-template-areas:
+                "hero hero"
                 "input stats"
                 "list stats";
-            gap: 20px; 
-            max-width: 1300px; 
-            margin: 0 auto; 
-            align-items: start; 
+            gap: 20px;
+            max-width: 1300px;
+            margin: 0 auto;
+            align-items: start;
         }
-        
-        .input-section { grid-area: input; min-width: 0; }
-        .stats-section { grid-area: stats; position: sticky; top: 20px; }
-        .list-section { grid-area: list; min-width: 0; overflow: hidden; }
+        .panel { background: white; padding: 24px; border-radius: 10px; }
+        .panel h2 { font-size: 18px; }
+        .input-section { grid-area: input; }
+        .stats-section { grid-area: stats; position: sticky; top: 20px; max-height: calc(100vh - 40px); overflow-y: auto; }
+        .list-section { grid-area: list; container-type: inline-size; }
 
-        /* 모바일 레이아웃 */
-        @media (max-width: 1000px) {
-            .layout-wrapper { grid-template-columns: 1fr; grid-template-areas: "input" "stats" "list"; }
-            .stats-section { position: static; }
-            .stats-container { display: flex; flex-direction: column; gap: 20px; }
-            .stats-row { display: flex; flex-direction: row; gap: 15px; align-items: stretch; }
-            .stats-row .stat-group { flex: 1; min-width: 0; }
-        }
-        @media (max-width: 600px) {
-            .form-row { grid-template-columns: 1fr !important; gap: 10px; }
-            .filter-row { flex-direction: column; gap: 8px; }
-            .card { padding: 15px; }
-            .installment-group, .btn-group { flex-direction: column; gap: 10px; }
-        }
+        /* 월 이동 및 총 지출 */
+        .hero { grid-area: hero; background: var(--green); color: white; border-radius: 10px; padding: 24px; display: grid; grid-template-columns: 1fr auto; gap: 4px 20px; align-items: center; }
+        .hero h1 { font-size: 15px; font-weight: 500; }
+        .month-nav { display: flex; align-items: center; gap: 4px; }
+        .month-nav button { width: 44px; background: transparent; color: white; font-size: 26px; line-height: 1; }
+        .month-nav button:hover { background: var(--green-dark); }
+        .month-nav input { width: auto; min-width: 150px; background: transparent; border-color: transparent; color: white; color-scheme: dark; font-weight: 700; text-align: center; cursor: pointer; }
+        .total-label { font-size: 15px; margin-top: 12px; }
+        .total { font-size: clamp(34px, 8vw, 52px); font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+        .total small { font-size: 0.5em; font-weight: 500; margin-left: 2px; }
+        .compare { font-size: 14px; }
+        .hero-total { grid-column: 1 / -1; }
+        #open-form-btn { display: none; grid-column: 1 / -1; margin-top: 14px; background: white; color: var(--green); }
 
-        h1 { text-align: center; color: #333; margin-bottom: 20px; font-size: 24px; }
-        
-        .summary { display: flex; margin-bottom: 25px; text-align: center; }
-        .summary div { flex: 1; padding: 20px 10px; border-radius: 8px; color: white; font-weight: bold; font-size: 16px; }
-        .summary span { display: block; font-size: 28px; margin-top: 8px; }
-        .expense { background-color: #ef4444; }
+        /* 입력 요소 공통 */
+        input, select, button { font: inherit; height: 46px; padding: 0 12px; border: 1px solid #a9b8b3; border-radius: 6px; background-color: white; color: inherit; width: 100%; margin: 0; }
+        button { border: none; font-weight: 700; cursor: pointer; }
+        :focus-visible { outline: 3px solid #e0a526; outline-offset: 1px; }
 
-        /* 입력 폼 레이아웃 (50:50 Grid 정렬) */
-        form { display: flex; flex-direction: column; gap: 12px; margin-bottom: 10px; background-color: #f9fafb; padding: 15px; border-radius: 8px; border: 1px solid #eee; }
-        .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; padding: 0; }
-        .form-row > * { min-width: 0; }
-        
-        .installment-group, .btn-group { display: flex; gap: 10px; margin: 0; padding: 0; width: 100%; }
+        /* 입력 폼 (50:50 Grid 정렬) */
+        #form-fields { border: 0; margin: 16px 0 0; padding: 0; min-width: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+        #form-fields > * { min-width: 0; }
+        #form-fields:disabled { opacity: 0.6; }
+        .field { display: block; font-size: 14px; font-weight: 500; color: var(--muted); }
+        .field input, .field select { display: block; margin-top: 4px; font-size: 16px; font-weight: 400; color: var(--ink); }
+        .installment-group, .btn-group { display: flex; gap: 10px; align-items: flex-end; }
         .installment-group > *, .btn-group > * { flex: 1; min-width: 0; }
-
-        input, select, button { 
-            height: 46px; 
-            padding: 0 12px; 
-            border: 1px solid #ddd; 
-            border-radius: 6px; 
-            font-size: 14px; 
-            background-color: white; 
-            box-sizing: border-box; 
-            width: 100%; 
-            margin: 0; 
-            vertical-align: middle;
-        }
-        
-        input:focus, select:focus { outline: none; border-color: #ef4444; }
-        
-        button { border: none; font-weight: bold; font-size: 15px; cursor: pointer; transition: background-color 0.2s; }
-        button[type="submit"] { background-color: #333; color: white; }
-        button[type="submit"]:hover { background-color: #555; }
-        button[type="submit"].edit-mode { background-color: #2563eb; }
-        
-        .cancel-btn { background-color: #888; color: white; display: none; }
+        #install-months-field { display: none; }
+        #install-months-field.show { display: block; }
+        #install-months { background-color: var(--ochre-soft); }
+        .install-preview { grid-column: 1 / -1; background: var(--ochre-soft); color: var(--ochre); border-radius: 6px; padding: 10px 12px; font-size: 14px; }
+        .install-preview:empty { display: none; }
+        #submit-btn { background: var(--green); color: white; }
+        #submit-btn:hover { background: var(--green-dark); }
+        .cancel-btn { background: var(--green-soft); color: var(--green-dark); display: none; }
         .cancel-btn.show { display: block; }
-        
-        #install-months { display: none; background-color: #fffbdd; border-color: #f59e0b; } 
-        #install-months.show { display: block; }
 
         /* 통계 패널 */
-        .stats-section h3 { margin-top: 0; border-bottom: 2px solid #333; padding-bottom: 10px; color: #333; font-size: 18px; margin-bottom: 15px; text-align: center; }
-        .stat-group h4 { border-bottom: 2px solid #eee; padding-bottom: 8px; margin: 0 0 12px 0; color: #555; font-size: 15px; text-align: center; }
-        .stat-list { list-style: none; padding: 0; margin: 0; }
-        .stat-list li { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px dashed #eee; font-size: 13px; }
-        .stat-list li:last-child { border-bottom: none; }
-        .stat-name { font-weight: 500; color: #444; }
-        .stat-amount { font-weight: bold; color: #ef4444; }
-        .empty-stat { color:#888; text-align:center; font-size: 13px; padding: 10px 0; }
+        .stat-group { margin-top: 18px; }
+        .stat-group > h3, .stat-group > summary { font-size: 15px; font-weight: 700; padding-bottom: 4px; }
+        .stat-group > summary { cursor: pointer; min-height: 32px; }
+        .stat-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; width: 100%; height: auto; padding: 7px 8px; background: transparent; border-radius: 6px; font-size: 14px; font-weight: 400; text-align: left; }
+        button.stat-row:hover { background: var(--bg); }
+        button.stat-row[aria-pressed="true"] { background: var(--green-soft); }
+        .stat-name { overflow-wrap: anywhere; }
+        .stat-amount { font-weight: 700; font-variant-numeric: tabular-nums; }
+        .stat-amount small { font-weight: 400; color: var(--muted); margin-left: 4px; }
+        .bar { grid-column: 1 / -1; height: 6px; background: var(--bg); border-radius: 3px; overflow: hidden; }
+        .bar i { display: block; height: 100%; min-width: 2px; background: var(--green); }
+        .empty { color: var(--muted); font-size: 14px; padding: 14px 8px; }
 
-        /* 리스트 영역 헤더 및 검색 필터 */
-        .list-section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-        .list-section-header h3 { margin: 0; color: #444; }
-        .list-section-header input[type="month"] { padding: 6px 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; font-weight: bold; cursor: pointer; width: auto; height: 38px; }
-        
-        .filter-row { display: flex; gap: 10px; margin-bottom: 15px; }
-        .filter-row select, .filter-row input { padding: 0 12px; height: 42px; border: 1px solid #ddd; border-radius: 6px; font-size: 13px; flex: 1; min-width: 0; }
+        /* 결제 카드 색상 표시 */
+        .card-name::before { content: ''; display: inline-block; width: 15px; height: 10px; border-radius: 2px; margin-right: 5px; background: var(--card-color, #8a9693); }
 
-        /* 가로 스크롤 및 글자 짤림 방지용 표(Grid) 스타일 */
-        .scroll-wrapper-top { overflow-x: auto; margin-bottom: 5px; -webkit-overflow-scrolling: touch; }
-        .scroll-wrapper-bottom { overflow-x: auto; padding-bottom: 10px; -webkit-overflow-scrolling: touch; }
-        
-        .grid-row { 
-            display: grid; 
-            grid-template-columns: 90px 120px 110px minmax(130px, 1fr) minmax(150px, 2fr) 140px 90px; 
-            gap: 10px; 
-            align-items: center; 
-            min-width: 1000px; 
-        }
-        .dummy-content { width: 1000px; height: 1px; }
+        /* 검색 필터 */
+        .list-section-header { display: flex; justify-content: space-between; align-items: center; min-height: 40px; }
+        #filter-reset { display: none; width: auto; height: 40px; background: var(--green-soft); color: var(--green-dark); font-size: 14px; }
+        #filter-reset.show { display: block; }
+        .filter-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 12px 0 18px; }
+        .filter-row select, .filter-row input { font-size: 16px; }
 
-        .list-header { font-weight: bold; color: #666; background-color: #f1f5f9; padding: 12px 10px; border-radius: 6px; margin-bottom: 10px; font-size: 13px; text-align: center; }
-        .list { list-style-type: none; padding: 0; margin: 0; }
-        .list li { padding: 12px 10px; border-bottom: 1px solid #eee; font-size: 13px; text-align: center; }
-        .list li:last-child { border-bottom: none; }
-        
-        .date { color: #888; font-size: 13px; }
-        .card-badge { font-size: 11px; color: #555; background-color: #f1f1f1; padding: 5px 6px; border-radius: 4px; white-space: nowrap; display: inline-block; }
-        .category-badge { font-size: 11px; color: #2563eb; background-color: #dbeafe; padding: 5px 6px; border-radius: 4px; white-space: nowrap; display: inline-block; }
-        
-        .item-cell { text-align: left; overflow: hidden; display: flex; align-items: center; gap: 5px; }
-        .item-name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .install-badge { font-size: 10px; background-color: #fef3c7; color: #d97706; padding: 2px 5px; border-radius: 4px; font-weight: bold; white-space: nowrap; border: 1px solid #fde68a; }
-        
-        .store { text-align: left; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        
-        .amount-cell { text-align: right; display: flex; flex-direction: column; justify-content: center; }
-        .amount { font-weight: bold; color: #ef4444; }
-        .original-amount { font-size: 11px; color: #888; font-weight: normal; margin-top: 2px; }
-        
-        .action-btns { display: flex; gap: 4px; justify-content: center; }
-        .edit-btn { background-color: #10b981; color: white; border: none; padding: 6px 8px; cursor: pointer; border-radius: 4px; font-size: 12px; flex: 1; height: auto; }
-        .delete-btn { background-color: #ff4d4d; color: white; border: none; padding: 6px 8px; cursor: pointer; border-radius: 4px; font-size: 12px; flex: 1; height: auto; }
-        #loading { text-align: center; padding: 20px; color: #888; }
-
-        /* 커스텀 토스트 알림 스타일 */
-        .toast {
-            position: fixed;
-            bottom: 24px;
-            left: 50%;
-            transform: translateX(-50%) translateY(20px);
-            background-color: #1f2937;
-            color: #ffffff;
-            padding: 12px 20px;
-            border-radius: 8px;
-            font-size: 14px;
-            font-weight: 500;
-            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
-            opacity: 0;
-            pointer-events: none;
-            transition: opacity 0.25s ease, transform 0.25s ease;
-            z-index: 2000;
-        }
-        .toast.show {
-            opacity: 1;
-            transform: translateX(-50%) translateY(0);
-        }
-        .toast.error {
-            background-color: #dc2626;
-        }
-
-        /* 커스텀 삭제 확인 모달 스타일 */
-        .modal-overlay {
-            position: fixed;
-            inset: 0;
-            background: rgba(0, 0, 0, 0.45);
-            display: none;
+        /* 지출 내역: 좁으면 2단 요약, 넓으면 표 */
+        .grid-row.list-header { display: none; }
+        .day-header { display: flex; justify-content: space-between; background: var(--bg); border-radius: 6px; padding: 7px 10px; font-size: 14px; font-weight: 700; margin-top: 12px; font-variant-numeric: tabular-nums; }
+        .grid-row {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            grid-template-areas: "store amount" "item amount" "tags actions";
+            gap: 2px 12px;
             align-items: center;
-            justify-content: center;
-            z-index: 1500;
-            padding: 16px;
-        }
-        .modal-overlay.show {
-            display: flex;
-        }
-        .modal-box {
-            background: #ffffff;
-            border-radius: 12px;
-            padding: 24px;
-            max-width: 360px;
-            width: 100%;
-            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.2);
-            text-align: center;
-        }
-        .modal-title {
-            margin: 0 0 10px 0;
-            font-size: 17px;
-            color: #111827;
-        }
-        .modal-message {
-            margin: 0 0 20px 0;
+            padding: 12px 10px;
+            border-bottom: 1px solid var(--line);
             font-size: 14px;
-            color: #4b5563;
-            line-height: 1.5;
-            white-space: pre-line;
         }
-        .modal-actions {
-            display: flex;
-            gap: 10px;
+        .list li:last-child { border-bottom: none; }
+        .store { grid-area: store; font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+        .item-cell { grid-area: item; overflow-wrap: anywhere; }
+        .install-badge { display: inline-block; font-size: 12px; font-weight: 700; background: var(--ochre-soft); color: var(--ochre); padding: 0 6px; border-radius: 4px; margin-left: 5px; white-space: nowrap; }
+        .tags { grid-area: tags; display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 13px; color: var(--muted); }
+        .amount-cell { grid-area: amount; text-align: right; font-variant-numeric: tabular-nums; }
+        .amount { font-size: 16px; font-weight: 700; white-space: nowrap; }
+        .original-amount { display: block; font-size: 12px; color: var(--muted); }
+        .action-btns { grid-area: actions; display: flex; gap: 6px; justify-content: flex-end; }
+        .action-btns button { width: 48px; height: 36px; padding: 0; font-size: 13px; background: var(--green-soft); color: var(--green-dark); }
+        .action-btns .delete-btn { background: #f8e5e0; color: var(--red); }
+
+        @container (min-width: 760px) {
+            .grid-row { grid-template-columns: 150px 120px minmax(0, 1fr) minmax(0, 1.3fr) 130px 102px; grid-template-areas: none; }
+            .grid-row > *, .tags > * { grid-area: auto; }
+            .tags { display: contents; }
+            .tags > * { font-size: 13px; color: var(--muted); }
+            .store { font-size: 14px; }
+            .grid-row.list-header { display: grid; font-size: 13px; font-weight: 500; color: var(--muted); border: 0; padding-block: 0; }
         }
-        .modal-btn-cancel {
-            background-color: #e5e7eb;
-            color: #374151;
-            height: 42px;
+
+        /* 태블릿/모바일: 총액 → 입력 → 통계 → 리스트 */
+        @media (max-width: 1000px) {
+            .layout-wrapper { display: flex; flex-direction: column; align-items: stretch; }
+            .stats-section { position: static; max-height: none; }
+            #open-form-btn { display: block; }
+            .input-section:not(.open) { display: none; }
         }
-        .modal-btn-confirm {
-            background-color: #ef4444;
-            color: #ffffff;
-            height: 42px;
+        @media (max-width: 600px) {
+            body { padding: 10px; }
+            .layout-wrapper { gap: 10px; }
+            .panel, .hero { padding: 16px; }
+            .hero { grid-template-columns: 1fr; }
+            .month-nav { justify-content: space-between; grid-row: 1; }
+            .hero h1 { display: none; }
+            #form-fields, .filter-row { grid-template-columns: minmax(0, 1fr); }
         }
+
+        /* 토스트 알림 */
+        .toast { position: fixed; bottom: 24px; left: 50%; transform: translate(-50%, 20px); width: max-content; max-width: calc(100vw - 32px); background: var(--ink); color: white; padding: 12px 20px; border-radius: 8px; font-size: 15px; opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; z-index: 10; }
+        .toast.show { opacity: 1; transform: translate(-50%, 0); }
+        .toast.error { background: var(--red); }
+
+        /* 삭제 확인 모달 */
+        #delete-modal { border: 0; border-radius: 12px; padding: 24px; width: min(380px, calc(100vw - 32px)); color: var(--ink); }
+        #delete-modal::backdrop { background: rgba(15, 40, 34, 0.55); }
+        #delete-modal h2 { font-size: 18px; }
+        .modal-message { margin: 10px 0 20px; white-space: pre-line; overflow-wrap: anywhere; }
+        .modal-actions { display: flex; gap: 10px; }
+        .modal-btn-cancel { background: var(--green-soft); color: var(--green-dark); }
+        .modal-btn-confirm { background: var(--red); color: white; }
+
+        @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
     </style>
 </head>
 <body>
-    <div class="layout-wrapper">
-        
-        <!-- 1. 메인 입력 영역 -->
-        <div class="input-section card">
-            <h1>💸 지출 전용 가계부 (클라우드)</h1>
-            
-            <div class="summary">
-                <div class="expense">선택 조건 총 지출<span><b id="total-expense">0</b>원</span></div>
-            </div>
+    <main class="layout-wrapper">
 
+        <!-- 1. 월 이동 및 총 지출 -->
+        <header class="hero">
+            <h1>지출 전용 가계부</h1>
+            <div class="month-nav">
+                <button type="button" id="prev-month" aria-label="이전 달">‹</button>
+                <input type="month" id="month-selector" aria-label="조회할 달">
+                <button type="button" id="next-month" aria-label="다음 달">›</button>
+            </div>
+            <div class="hero-total">
+                <p class="total-label" id="total-label"></p>
+                <p class="total"><span id="total-expense">0</span><small>원</small></p>
+                <p class="compare" id="compare"></p>
+            </div>
+            <button type="button" id="open-form-btn" aria-expanded="false" aria-controls="input-section">+ 지출 추가</button>
+        </header>
+
+        <!-- 2. 입력 영역 -->
+        <section class="input-section panel" id="input-section">
+            <h2 id="form-title">지출 추가</h2>
             <form id="form">
-                <!-- 1열: 날짜 및 결제 카드 -->
-                <div class="form-row">
-                    <input type="date" id="date" required>
-                    <select id="card" required>
-                        <option value="현대카드(이원찬)">1. 현대카드(이원찬)</option>
-                        <option value="현대카드(최옥경)">2. 현대카드(최옥경)</option>
-                        <option value="우리카드(이원찬)">3. 우리카드(이원찬)</option>
-                        <option value="롯데카드(이원찬)">4. 롯데카드(이원찬)</option>
-                        <option value="기업은행카드(이원찬)">5. 기업은행카드(이원찬)</option>
-                        <option value="현금지출">6. 현금지출</option>
-                    </select>
-                </div>
-                
-                <!-- 2열: 지출 분류 및 구매처 -->
-                <div class="form-row">
-                    <select id="category" required>
-                        <option value="" disabled selected>분류 선택</option>
-                        <option value="식비">식비</option>
-                        <option value="토토">토토</option>
-                        <option value="원찬 주유비">원찬 주유비</option>
-                        <option value="옥경 주유비">옥경 주유비</option>
-                        <option value="교통비">교통비</option>
-                        <option value="차량수리비(6351)">차량수리비(6351)</option>
-                        <option value="차량수리비(4398)">차량수리비(4398)</option>
-                        <option value="통신비">통신비</option>
-                        <option value="구독비">구독비</option>
-                        <option value="병원비">병원비</option>
-                        <option value="보험비">보험비</option>
-                        <option value="장모님심부름">장모님심부름</option>
-                        <option value="개인지출(이원찬)">개인지출(이원찬)</option>
-                        <option value="개인지출(최옥경)">개인지출(최옥경)</option>
-                        <option value="공과금">공과금</option>
-                        <option value="기타">기타</option>
-                    </select>
-                    <input type="text" id="store" placeholder="구매처 입력 (예: 이마트, 주유소)" required>
-                </div>
-
-                <!-- 3열: 구매 품목 및 일시불/할부 선택 -->
-                <div class="form-row">
-                    <input type="text" id="item" placeholder="구매 품목 입력 (예: 라면, 우유, 주유)" required>
-                    <div class="installment-group">
-                        <select id="pay-type" required>
-                            <option value="lump">일시불</option>
-                            <option value="install">할부결제</option>
+                <fieldset id="form-fields">
+                    <label class="field">날짜
+                        <input type="date" id="date" required>
+                    </label>
+                    <label class="field">결제 카드
+                        <select id="card" required></select>
+                    </label>
+                    <label class="field">지출 분류
+                        <select id="category" required>
+                            <option value="" disabled selected>분류 선택</option>
                         </select>
-                        <input type="number" id="install-months" placeholder="할부 개월 (예: 3)" min="2" max="60">
+                    </label>
+                    <label class="field">구매처
+                        <input type="text" id="store" placeholder="예: 이마트, 주유소" required>
+                    </label>
+                    <label class="field">구매 품목
+                        <input type="text" id="item" placeholder="예: 라면, 우유, 주유" required>
+                    </label>
+                    <div class="installment-group">
+                        <label class="field">결제 방식
+                            <select id="pay-type" required>
+                                <option value="lump">일시불</option>
+                                <option value="install">할부결제</option>
+                            </select>
+                        </label>
+                        <label class="field" id="install-months-field">할부 개월
+                            <input type="number" id="install-months" placeholder="2~60" min="2" max="60">
+                        </label>
                     </div>
-                </div>
-
-                <!-- 4열: 결제 금액 및 저장/취소 버튼 -->
-                <div class="form-row">
-                    <input type="number" id="amount" placeholder="총 결제 금액 (원금) 입력" required min="1">
+                    <label class="field">총 결제 금액 (원)
+                        <input type="text" id="amount" inputmode="numeric" maxlength="15" placeholder="예: 53,000" autocomplete="off" required>
+                    </label>
                     <div class="btn-group">
-                        <button type="submit" id="submit-btn">지출 내역 추가하기</button>
-                        <button type="button" id="cancel-btn" class="cancel-btn" onclick="cancelEdit()">수정 취소</button>
+                        <button type="submit" id="submit-btn">지출 추가</button>
+                        <button type="button" id="cancel-btn" class="cancel-btn">수정 취소</button>
                     </div>
-                </div>
+                    <p class="install-preview" id="install-preview" aria-live="polite"></p>
+                </fieldset>
             </form>
-        </div>
+        </section>
 
-        <!-- 2. 통계 영역 -->
-        <div class="stats-section card">
-            <h3>📊 조건별 지출 통계</h3>
-            
-            <div class="stats-container">
-                <div class="stat-group">
-                    <h4>분류별 합계</h4>
-                    <ul id="category-stats" class="stat-list"></ul>
-                </div>
-                
-                <div class="stats-row">
-                    <div class="stat-group">
-                        <h4>카드별 합계</h4>
-                        <ul id="card-stats" class="stat-list"></ul>
-                    </div>
-                    <div class="stat-group">
-                        <h4>구매처별 합계</h4>
-                        <ul id="store-stats" class="stat-list"></ul>
-                    </div>
-                </div>
+        <!-- 3. 통계 영역 -->
+        <section class="stats-section panel">
+            <h2>조건별 지출 통계</h2>
+            <div class="stat-group">
+                <h3>분류별 합계</h3>
+                <ul id="category-stats"></ul>
             </div>
-        </div>
+            <details class="stat-group">
+                <summary>카드별 합계</summary>
+                <ul id="card-stats"></ul>
+            </details>
+            <details class="stat-group">
+                <summary>구매처별 합계</summary>
+                <ul id="store-stats"></ul>
+            </details>
+        </section>
 
-        <!-- 3. 지출 내역 영역 (하단) -->
-        <div class="list-section card">
+        <!-- 4. 지출 내역 영역 -->
+        <section class="list-section panel">
             <div class="list-section-header">
-                <h3>지출 내역</h3>
-                <input type="month" id="month-selector">
+                <h2>지출 내역</h2>
+                <button type="button" id="filter-reset">필터 해제</button>
             </div>
 
-            <!-- 검색(필터) 영역 -->
             <div class="filter-row">
-                <select id="filter-card">
+                <select id="filter-card" aria-label="결제 카드로 거르기">
                     <option value="all">전체 카드</option>
-                    <option value="현대카드(이원찬)">현대카드(이원찬)</option>
-                    <option value="현대카드(최옥경)">현대카드(최옥경)</option>
-                    <option value="우리카드(이원찬)">우리카드(이원찬)</option>
-                    <option value="롯데카드(이원찬)">롯데카드(이원찬)</option>
-                    <option value="기업은행카드(이원찬)">기업은행카드(이원찬)</option>
-                    <option value="현금지출">현금지출</option>
                 </select>
-                <select id="filter-category">
+                <select id="filter-category" aria-label="지출 분류로 거르기">
                     <option value="all">전체 분류</option>
-                    <option value="식비">식비</option>
-                    <option value="토토">토토</option>
-                    <option value="원찬 주유비">원찬 주유비</option>
-                    <option value="옥경 주유비">옥경 주유비</option>
-                    <option value="교통비">교통비</option>
-                    <option value="차량수리비(6351)">차량수리비(6351)</option>
-                    <option value="차량수리비(4398)">차량수리비(4398)</option>
-                    <option value="통신비">통신비</option>
-                    <option value="구독비">구독비</option>
-                    <option value="병원비">병원비</option>
-                    <option value="보험비">보험비</option>
-                    <option value="장모님심부름">장모님심부름</option>
-                    <option value="개인지출(이원찬)">개인지출(이원찬)</option>
-                    <option value="개인지출(최옥경)">개인지출(최옥경)</option>
-                    <option value="공과금">공과금</option>
-                    <option value="기타">기타</option>
                 </select>
-                <input type="number" id="filter-amount" placeholder="금액 검색 (할부 월납입액 기준)">
+                <input type="number" id="filter-amount" aria-label="금액으로 검색 (할부는 월 납입액 기준)" placeholder="금액 검색 (할부는 월 납입액)">
             </div>
 
-            <!-- 상단 동기화 스크롤바 -->
-            <div class="scroll-wrapper-top" id="top-scroll">
-                <div class="dummy-content"></div>
+            <div class="grid-row list-header" aria-hidden="true">
+                <span>결제 카드</span>
+                <span>지출 분류</span>
+                <span>구매처</span>
+                <span>구매 품목</span>
+                <span style="text-align: right;">이용 금액</span>
+                <span></span>
             </div>
+            <div class="list" id="list"><p class="empty">데이터를 불러오는 중입니다...</p></div>
+        </section>
+    </main>
 
-            <!-- 실제 지출 내역 리스트 -->
-            <div class="scroll-wrapper-bottom" id="bottom-scroll">
-                <div class="list-header grid-row">
-                    <div>날짜</div>
-                    <div>결제 카드</div>
-                    <div>지출 분류</div>
-                    <div>구매처</div>
-                    <div>구매 품목 (할부)</div>
-                    <div style="text-align: right;">이용 금액 (원금)</div>
-                    <div>관리</div>
-                </div>
-
-                <div id="loading">데이터를 불러오는 중입니다...</div>
-                <ul class="list" id="list"></ul>
-            </div>
+    <!-- 삭제 확인 모달 -->
+    <dialog id="delete-modal" aria-labelledby="modal-title">
+        <h2 id="modal-title">지출 내역 삭제</h2>
+        <p class="modal-message" id="modal-message"></p>
+        <div class="modal-actions">
+            <button type="button" class="modal-btn-cancel" id="modal-cancel" autofocus>취소</button>
+            <button type="button" class="modal-btn-confirm" id="modal-confirm">삭제</button>
         </div>
-        
-    </div>
+    </dialog>
 
-    <!-- 커스텀 삭제 확인 모달 -->
-    <div id="delete-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-        <div class="modal-box">
-            <h4 id="modal-title" class="modal-title">지출 내역 삭제</h4>
-            <p class="modal-message">할부 내역일 경우 전체 회차가 함께 삭제됩니다.
-(일반 내역은 해당 건만 삭제됩니다)
-정말 삭제하시겠습니까?</p>
-            <div class="modal-actions">
-                <button type="button" class="modal-btn-cancel" onclick="closeDeleteModal()">취소</button>
-                <button type="button" class="modal-btn-confirm" onclick="confirmDeleteTransaction()">삭제</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- 커스텀 토스트 알림 -->
+    <!-- 토스트 알림 -->
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
     <!-- Firebase SDK -->
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
-    
+
     <script>
+        // ==========================================
+        // 카드 / 분류 목록: 여기만 고치면 입력 폼과 필터에 함께 반영됨
+        // ==========================================
+        const CARDS = {
+            '현대카드(이원찬)': '#24466e',
+            '현대카드(최옥경)': '#6fa3d8',
+            '우리카드(이원찬)': '#7650a8',
+            '롯데카드(이원찬)': '#c4432b',
+            '기업은행카드(이원찬)': '#d99a1c',
+            '현금지출': '#3f9470'
+        };
+        const CATEGORIES = [
+            '식비', '토토', '원찬 주유비', '옥경 주유비', '교통비', '차량수리비(6351)', '차량수리비(4398)', '통신비',
+            '구독비', '병원비', '보험비', '장모님심부름', '개인지출(이원찬)', '개인지출(최옥경)', '공과금', '기타'
+        ];
+
         // ==========================================
         // Firebase 설정 및 초기화
         // ==========================================
@@ -414,87 +338,307 @@
         const db = firebase.firestore();
 
         // DOM 요소 참조
-        const form = document.getElementById('form');
-        const dateEl = document.getElementById('date');
-        const cardEl = document.getElementById('card');
-        const categoryEl = document.getElementById('category');
-        const storeEl = document.getElementById('store');
-        const itemEl = document.getElementById('item');
-        const amountEl = document.getElementById('amount');
-        
-        const payTypeEl = document.getElementById('pay-type');
-        const installMonthsEl = document.getElementById('install-months');
+        const $ = (id) => document.getElementById(id);
+        const form = $('form');
+        const formFields = $('form-fields');
+        const dateEl = $('date');
+        const cardEl = $('card');
+        const categoryEl = $('category');
+        const storeEl = $('store');
+        const itemEl = $('item');
+        const amountEl = $('amount');
+        const payTypeEl = $('pay-type');
+        const installMonthsEl = $('install-months');
+        const submitBtn = $('submit-btn');
+        const cancelBtn = $('cancel-btn');
+        const inputSection = $('input-section');
+        const openFormBtn = $('open-form-btn');
 
-        const listEl = document.getElementById('list');
-        const totalExpenseEl = document.getElementById('total-expense');
-        const loadingEl = document.getElementById('loading');
-        const monthSelectorEl = document.getElementById('month-selector');
-        
-        const categoryStatsEl = document.getElementById('category-stats');
-        const cardStatsEl = document.getElementById('card-stats');
-        const storeStatsEl = document.getElementById('store-stats');
-
-        const submitBtn = document.getElementById('submit-btn');
-        const cancelBtn = document.getElementById('cancel-btn');
-
-        const filterCardEl = document.getElementById('filter-card');
-        const filterCategoryEl = document.getElementById('filter-category');
-        const filterAmountEl = document.getElementById('filter-amount');
-
-        const deleteModalEl = document.getElementById('delete-modal');
-        const toastEl = document.getElementById('toast');
-
-        // 상하 가로 스크롤 동기화
-        const topScroll = document.getElementById('top-scroll');
-        const bottomScroll = document.getElementById('bottom-scroll');
-        topScroll.addEventListener('scroll', () => { bottomScroll.scrollLeft = topScroll.scrollLeft; });
-        bottomScroll.addEventListener('scroll', () => { topScroll.scrollLeft = bottomScroll.scrollLeft; });
+        const listEl = $('list');
+        const monthSelectorEl = $('month-selector');
+        const filterCardEl = $('filter-card');
+        const filterCategoryEl = $('filter-category');
+        const filterAmountEl = $('filter-amount');
+        const deleteModalEl = $('delete-modal');
+        const toastEl = $('toast');
 
         // 애플리케이션 상태 변수
         let transactions = [];
+        let loaded = false;
         let editingGroupId = null;
         let pendingDeleteIdentifier = null;
         let toastTimer = null;
 
-        // 커스텀 토스트 알림 표시 함수
+        // ==========================================
+        // 공통 함수
+        // ==========================================
+        const won = (n) => n.toLocaleString('ko-KR');
+        const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+        const toDateStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const cardName = (t) => (t.card || '카드없음').replace(/^[0-9]+\.\s*/, '');
+        const categoryName = (t) => t.category || '기타';
+        const parseAmount = () => parseInt(amountEl.value.replace(/,/g, ''), 10);
+        // 구버전 데이터(groupId 없음) 호환 처리
+        const findGroup = (identifier) => {
+            const group = transactions.filter(t => t.groupId === identifier).sort((a, b) => a.date.localeCompare(b.date));
+            return group.length ? group : transactions.filter(t => t.id === identifier);
+        };
+
+        function shiftMonth(month, diff) {
+            const [y, m] = month.split('-').map(Number);
+            return toDateStr(new Date(y, m - 1 + diff, 1)).substring(0, 7);
+        }
+
+        // 할부를 월별 날짜와 금액으로 분할 (자투리 금액은 1회차, 없는 날짜는 그 달 말일)
+        function splitPayment(dateStr, total, months) {
+            const [y, m, d] = dateStr.split('-').map(Number);
+            const monthly = Math.floor(total / months);
+            return Array.from({ length: months }, (_, i) => {
+                const lastDay = new Date(y, m + i, 0).getDate();
+                return {
+                    date: toDateStr(new Date(y, m - 1 + i, Math.min(d, lastDay))),
+                    amount: i === 0 ? monthly + total % months : monthly
+                };
+            });
+        }
+        console.assert(
+            splitPayment('2026-01-31', 100, 3).map(p => p.date + p.amount).join() === '2026-01-3134,2026-02-2833,2026-03-3133',
+            '할부 분할 계산 오류'
+        );
+
+        // 목록에 없는 예전 카드/분류도 선택할 수 있게 추가한 뒤 선택
+        function selectValue(select, value) {
+            if (value && ![...select.options].some(o => o.value === value)) select.add(new Option(value, value));
+            select.value = value;
+        }
+
         function showToast(message, isError = false) {
             toastEl.textContent = message;
             toastEl.classList.toggle('error', isError);
             toastEl.classList.add('show');
-            if (toastTimer) clearTimeout(toastTimer);
-            toastTimer = setTimeout(() => {
-                toastEl.classList.remove('show');
-            }, 2500);
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toastEl.classList.remove('show'), isError ? 5000 : 2500);
         }
 
-        // 초기 날짜를 로컬 기준 오늘 날짜로 설정
-        const today = new Date();
-        const offset = today.getTimezoneOffset() * 60000;
-        const localISODate = (new Date(today - offset)).toISOString().split('T')[0];
-        
-        dateEl.value = localISODate;
-        monthSelectorEl.value = localISODate.substring(0, 7); 
+        // 오프라인에서는 저장이 끝나지 않고 대기하므로 시작 전에 막음
+        function isOffline() {
+            if (navigator.onLine) return false;
+            showToast("인터넷이 연결되어 있지 않습니다. 연결을 확인한 뒤 다시 시도해주세요.", true);
+            return true;
+        }
 
-        // 일시불/할부 선택에 따라 개월 수 입력칸 표시/숨김
-        payTypeEl.addEventListener('change', (e) => {
-            if (e.target.value === 'install') {
-                installMonthsEl.classList.add('show');
-                installMonthsEl.required = true;
+        // 같은 할부 그룹(또는 구버전 단일 문서)의 삭제를 batch에 추가
+        async function addGroupDeletes(batch, identifier) {
+            const target = findGroup(identifier)[0];
+            if (!target) return;
+            if (target.groupId) {
+                const snapshot = await db.collection('expenses').where("groupId", "==", target.groupId).get();
+                snapshot.forEach(doc => batch.delete(doc.ref));
             } else {
-                installMonthsEl.classList.remove('show');
-                installMonthsEl.required = false;
-                installMonthsEl.value = '';
+                batch.delete(db.collection('expenses').doc(target.id));
             }
+        }
+
+        // ==========================================
+        // 초기 화면 구성
+        // ==========================================
+        Object.keys(CARDS).forEach((name, i) => {
+            cardEl.add(new Option(`${i + 1}. ${name}`, name));
+            filterCardEl.add(new Option(name, name));
+        });
+        CATEGORIES.forEach(name => {
+            categoryEl.add(new Option(name, name));
+            filterCategoryEl.add(new Option(name, name));
         });
 
-        // 화면 리스트 및 통계 통합 갱신 함수
-        const updateAll = () => { updateDOM(); updateValues(); };
-        monthSelectorEl.addEventListener('change', updateAll);
+        dateEl.value = toDateStr(new Date());
+        monthSelectorEl.value = dateEl.value.substring(0, 7);
+
+        const isWide = matchMedia('(min-width: 1001px)').matches;
+        document.querySelectorAll('details.stat-group').forEach(el => { el.open = isWide; });
+
+        // ==========================================
+        // 입력 폼
+        // ==========================================
+        function setFormOpen(open) {
+            inputSection.classList.toggle('open', open);
+            openFormBtn.setAttribute('aria-expanded', open);
+            openFormBtn.textContent = open ? '입력 닫기' : '+ 지출 추가';
+        }
+        openFormBtn.addEventListener('click', () => {
+            const open = !inputSection.classList.contains('open');
+            if (!open && editingGroupId) cancelEdit();
+            setFormOpen(open);
+        });
+
+        // 일시불/할부 선택에 따라 개월 수 입력칸 표시/숨김
+        function setPayType(isInstall, months = '') {
+            payTypeEl.value = isInstall ? 'install' : 'lump';
+            $('install-months-field').classList.toggle('show', isInstall);
+            installMonthsEl.required = isInstall;
+            installMonthsEl.value = months;
+            updatePreview();
+        }
+        payTypeEl.addEventListener('change', () => setPayType(payTypeEl.value === 'install'));
+
+        // 저장 전에 할부 월 납입액 미리 보기
+        function updatePreview() {
+            const total = parseAmount();
+            const months = parseInt(installMonthsEl.value, 10);
+            let text = '';
+            if (payTypeEl.value === 'install' && dateEl.value && total > 0 && months >= 2 && months <= 60) {
+                const parts = splitPayment(dateEl.value, total, months);
+                const last = parts[months - 1];
+                text = `매달 ${won(last.amount)}원씩 ${months}개월, ${parts[0].date}부터 ${last.date}까지`;
+                if (parts[0].amount !== last.amount) text += ` (첫 달은 ${won(parts[0].amount)}원)`;
+            }
+            $('install-preview').textContent = text;
+        }
+        form.addEventListener('input', updatePreview);
+
+        // 금액에 쉼표 표시 (커서 위치 유지)
+        amountEl.addEventListener('input', () => {
+            const fromEnd = amountEl.value.length - amountEl.selectionStart;
+            const digits = amountEl.value.split('.')[0].replace(/\D/g, '');
+            amountEl.value = digits ? won(Number(digits)) : '';
+            const pos = Math.max(0, amountEl.value.length - fromEnd);
+            amountEl.setSelectionRange(pos, pos);
+        });
+
+        // 지출 내역 추가 및 수정 저장
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (formFields.disabled) return;
+
+            const totalAmount = parseAmount();
+            const isInstall = payTypeEl.value === 'install';
+            const totalMonths = isInstall ? parseInt(installMonthsEl.value, 10) : 1;
+
+            if (!(totalAmount >= 1)) {
+                showToast("금액을 1원 이상 입력해주세요.", true);
+                return;
+            }
+            if (isInstall && !(totalMonths >= 2 && totalMonths <= 60)) {
+                showToast("할부 개월 수는 2~60개월로 입력해주세요.", true);
+                return;
+            }
+            if (isOffline()) return;
+
+            const isEditMode = Boolean(editingGroupId);
+            const inputMonth = dateEl.value.substring(0, 7);
+            const common = {
+                groupId: editingGroupId || "grp_" + Date.now(),
+                card: cardEl.value,
+                category: categoryEl.value,
+                store: storeEl.value,
+                item: itemEl.value,
+                isInstallment: isInstall,
+                totalMonths: totalMonths,
+                originalAmount: totalAmount,
+                createdAt: firebase.firestore.FieldValue.serverTimestamp()
+            };
+            const payments = splitPayment(dateEl.value, totalAmount, totalMonths);
+
+            // 저장이 끝날 때까지 폼을 잠가 중복 저장 방지
+            formFields.disabled = true;
+            submitBtn.textContent = '저장 중...';
+            let saved = false;
+            try {
+                // 기존 내역 삭제와 새 내역 저장을 한 batch로 묶어, 실패하면 기존 내역이 그대로 남음
+                const batch = db.batch();
+                if (isEditMode) await addGroupDeletes(batch, editingGroupId);
+                payments.forEach((p, i) => {
+                    batch.set(db.collection('expenses').doc(), { ...common, date: p.date, amount: p.amount, currentMonth: i + 1 });
+                });
+                await batch.commit();
+                saved = true;
+            } catch (error) {
+                console.error("저장 에러:", error);
+                showToast("저장하지 못했습니다. 입력한 내용은 그대로 있으니 다시 시도해주세요.", true);
+            }
+            formFields.disabled = false;
+            submitBtn.textContent = isEditMode ? '수정 내용 저장' : '지출 추가';
+            if (!saved) return;
+
+            // 입력한 날짜의 월로 뷰 이동
+            monthSelectorEl.value = inputMonth;
+            updateAll();
+            cancelEdit();
+            if (isEditMode) setFormOpen(false);
+            else storeEl.focus();
+            showToast(isEditMode ? "지출 내역이 수정되었습니다." : "지출 내역이 추가되었습니다.");
+        });
+
+        // 내역 수정 모드 진입
+        function editTransaction(identifier) {
+            if (formFields.disabled) return;
+            const t = findGroup(identifier)[0];
+            if (!t) return;
+
+            dateEl.value = t.date;
+            selectValue(cardEl, t.card ? cardName(t) : '');
+            selectValue(categoryEl, t.category || '');
+            storeEl.value = t.store || '';
+            itemEl.value = t.item || '';
+            amountEl.value = won((t.isInstallment ? t.originalAmount : t.amount) || 0);
+            setPayType(Boolean(t.isInstallment), t.isInstallment ? t.totalMonths : '');
+
+            editingGroupId = identifier;
+            $('form-title').textContent = t.isInstallment ? '지출 수정 (할부 전체 회차)' : '지출 수정';
+            submitBtn.textContent = '수정 내용 저장';
+            cancelBtn.classList.add('show');
+            setFormOpen(true);
+            inputSection.scrollIntoView({ block: 'start' });
+            storeEl.focus({ preventScroll: true });
+        }
+
+        // 수정 취소 및 입력 폼 초기화
+        function cancelEdit() {
+            editingGroupId = null;
+            $('form-title').textContent = '지출 추가';
+            submitBtn.textContent = '지출 추가';
+            cancelBtn.classList.remove('show');
+            itemEl.value = '';
+            storeEl.value = '';
+            amountEl.value = '';
+            setPayType(false);
+        }
+        cancelBtn.addEventListener('click', () => { cancelEdit(); setFormOpen(false); });
+
+        // ==========================================
+        // 조회 및 필터
+        // ==========================================
+        let viewedMonth = monthSelectorEl.value;
+        monthSelectorEl.addEventListener('change', () => {
+            // 달을 지우면 전체 기간이 합산되므로 보던 달로 되돌림
+            if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthSelectorEl.value)) monthSelectorEl.value = viewedMonth;
+            updateAll();
+        });
+        $('prev-month').addEventListener('click', () => { monthSelectorEl.value = shiftMonth(viewedMonth, -1); updateAll(); });
+        $('next-month').addEventListener('click', () => { monthSelectorEl.value = shiftMonth(viewedMonth, 1); updateAll(); });
         filterCardEl.addEventListener('change', updateAll);
         filterCategoryEl.addEventListener('change', updateAll);
         filterAmountEl.addEventListener('input', updateAll);
+        $('filter-reset').addEventListener('click', () => {
+            filterCardEl.value = 'all';
+            filterCategoryEl.value = 'all';
+            filterAmountEl.value = '';
+            updateAll();
+        });
 
-        // 1. Firebase 실시간 데이터 구독
+        // 통계의 분류/카드를 누르면 필터 적용, 다시 누르면 해제
+        function filterByStat(e, select) {
+            const button = e.target.closest('button');
+            if (!button) return;
+            const name = button.dataset.name;
+            selectValue(select, select.value === name ? 'all' : name);
+            updateAll();
+            [...e.currentTarget.querySelectorAll('button')].find(b => b.dataset.name === name)?.focus();
+        }
+        $('category-stats').addEventListener('click', (e) => filterByStat(e, filterCategoryEl));
+        $('card-stats').addEventListener('click', (e) => filterByStat(e, filterCardEl));
+
+        // Firebase 실시간 데이터 구독
         db.collection('expenses')
             .orderBy('date', 'desc')
             .orderBy('createdAt', 'desc')
@@ -503,319 +647,166 @@
                 snapshot.forEach((doc) => {
                     transactions.push({ id: doc.id, ...doc.data() });
                 });
-                loadingEl.style.display = 'none';
+                loaded = true;
                 updateAll();
             }, (error) => {
                 console.error("에러 발생:", error);
-                loadingEl.innerText = "데이터를 불러올 수 없습니다.";
-                showToast("데이터를 불러오는 중 오류가 발생했습니다.", true);
+                listEl.innerHTML = '<p class="empty">데이터를 불러올 수 없습니다. 인터넷 연결을 확인하고 새로고침해주세요.</p>';
+                showToast("데이터를 불러오지 못했습니다.", true);
             });
 
-        // 2. 지출 내역 추가 및 수정 제출 처리
-        form.addEventListener('submit', async (e) => {
-            e.preventDefault(); 
-            
-            const baseDateStr = dateEl.value; 
-            const cardVal = cardEl.value;
-            const categoryVal = categoryEl.value;
-            const storeVal = storeEl.value;
-            const itemVal = itemEl.value;
-            const totalAmount = parseInt(amountEl.value, 10);
-            const isInstall = payTypeEl.value === 'install';
-            const totalMonths = isInstall ? parseInt(installMonthsEl.value, 10) : 1;
-
-            if (isNaN(totalAmount) || totalAmount < 1) {
-                showToast("올바른 금액을 입력해주세요.", true);
-                return;
-            }
-
-            if (isInstall && (isNaN(totalMonths) || totalMonths < 2)) {
-                showToast("할부 개월 수는 2개월 이상 입력해주세요.", true);
-                return;
-            }
-
-            const monthlyAmount = isInstall ? Math.floor(totalAmount / totalMonths) : totalAmount;
-            const remainder = isInstall ? totalAmount % totalMonths : 0;
-            
-            const isEditMode = Boolean(editingGroupId);
-            const groupId = editingGroupId ? editingGroupId : "grp_" + new Date().getTime(); 
-            const createdAt = firebase.firestore.FieldValue.serverTimestamp();
-
-            try {
-                // 수정 시 기존 데이터(그룹 전체 또는 구버전 단일 데이터) 삭제 후 재등록
-                if (editingGroupId) {
-                    const target = transactions.find(t => t.groupId === editingGroupId || t.id === editingGroupId);
-                    if (target) {
-                        if (target.groupId) {
-                            const batch = db.batch();
-                            const querySnapshot = await db.collection('expenses').where("groupId", "==", target.groupId).get();
-                            querySnapshot.forEach(doc => {
-                                batch.delete(doc.ref);
-                            });
-                            await batch.commit();
-                        } else {
-                            await db.collection('expenses').doc(target.id).delete();
-                        }
-                    }
-                }
-
-                // 할부 개월 수만큼 월별 문서 일괄 저장
-                const batch = db.batch();
-                
-                for (let i = 0; i < totalMonths; i++) {
-                    const dateObj = new Date(baseDateStr);
-                    dateObj.setMonth(dateObj.getMonth() + i);
-                    
-                    const dd = String(dateObj.getDate()).padStart(2, '0');
-                    const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
-                    const yyyy = dateObj.getFullYear();
-                    const splitDateStr = `${yyyy}-${mm}-${dd}`;
-
-                    const data = {
-                        groupId: groupId, 
-                        date: splitDateStr,
-                        card: cardVal,
-                        category: categoryVal, 
-                        store: storeVal,
-                        item: itemVal,
-                        isInstallment: isInstall,
-                        totalMonths: totalMonths,
-                        currentMonth: i + 1, 
-                        originalAmount: totalAmount, 
-                        amount: i === 0 ? monthlyAmount + remainder : monthlyAmount,
-                        createdAt: createdAt
-                    };
-
-                    const docRef = db.collection('expenses').doc(); 
-                    batch.set(docRef, data);
-                }
-
-                await batch.commit();
-
-                // 입력한 날짜의 월로 뷰 이동
-                const inputMonth = baseDateStr.substring(0, 7);
-                if (monthSelectorEl.value !== inputMonth) {
-                    monthSelectorEl.value = inputMonth;
-                    updateAll();
-                }
-
-                cancelEdit(); 
-                storeEl.focus();
-                showToast(isEditMode ? "지출 내역이 수정되었습니다." : "지출 내역이 추가되었습니다.");
-
-            } catch (error) {
-                console.error("저장 에러:", error);
-                showToast("저장에 실패했습니다. 잠시 후 다시 시도해주세요.", true);
-            }
-        });
-
-        // 선택된 월과 필터 조건에 맞는 내역 반환
-        function getFilteredTransactions() {
-            const selectedMonth = monthSelectorEl.value;
+        // 해당 월과 필터 조건에 맞는 내역 반환
+        function getFilteredTransactions(month) {
             const cardFilter = filterCardEl.value;
             const categoryFilter = filterCategoryEl.value;
             const amountFilter = filterAmountEl.value;
 
             return transactions.filter(t => {
-                if (!t.date || !t.date.startsWith(selectedMonth)) return false;
-                if (cardFilter !== 'all' && !(t.card || '').includes(cardFilter)) return false;
-                if (categoryFilter !== 'all' && t.category !== categoryFilter) return false;
+                if (!t.date || !t.date.startsWith(month)) return false;
+                if (cardFilter !== 'all' && !cardName(t).includes(cardFilter)) return false;
+                if (categoryFilter !== 'all' && categoryName(t) !== categoryFilter) return false;
                 if (amountFilter && !(t.amount || 0).toString().includes(amountFilter)) return false;
                 return true;
             });
         }
 
-        // 지출 내역 리스트 렌더링
-        function updateDOM() {
-            listEl.innerHTML = '';
-            
-            const filteredTransactions = getFilteredTransactions();
-            
-            if (filteredTransactions.length === 0) {
-                listEl.innerHTML = '<li style="color:#888; text-align:center;">조건에 일치하는 지출 내역이 없습니다.</li>';
+        const sumAmount = (list) => list.reduce((acc, t) => acc + (t.amount || 0), 0);
+
+        // 화면 통합 갱신
+        function updateAll() {
+            viewedMonth = monthSelectorEl.value;
+            const filters = [
+                filterCategoryEl.value !== 'all' && filterCategoryEl.value,
+                filterCardEl.value !== 'all' && filterCardEl.value,
+                filterAmountEl.value && `금액 ${filterAmountEl.value}`
+            ].filter(Boolean);
+            $('filter-reset').classList.toggle('show', filters.length > 0);
+            $('total-label').textContent = `${Number(viewedMonth.substring(5))}월 지출` + (filters.length ? ` (${filters.join(', ')})` : '');
+            if (!loaded) return;
+
+            const current = getFilteredTransactions(viewedMonth);
+            const total = sumAmount(current);
+            $('total-expense').textContent = won(total);
+            renderCompare(total);
+            renderList(current);
+
+            renderStats(current, categoryName, total, $('category-stats'), filterCategoryEl);
+            renderStats(current, cardName, total, $('card-stats'), filterCardEl);
+            renderStats(current, t => t.store || '미상', total, $('store-stats'));
+        }
+
+        // 지난달 전체 금액과 비교 (같은 필터 조건)
+        function renderCompare(total) {
+            const previous = getFilteredTransactions(shiftMonth(viewedMonth, -1));
+            const diff = total - sumAmount(previous);
+            $('compare').textContent = previous.length === 0 ? '지난달 내역이 없습니다'
+                : diff === 0 ? '지난달 전체와 같음'
+                : `지난달 전체보다 ${won(Math.abs(diff))}원 ${diff > 0 ? '많음' : '적음'}`;
+        }
+
+        // 지출 내역을 날짜별로 묶어 렌더링
+        function renderList(list) {
+            if (list.length === 0) {
+                listEl.innerHTML = '<p class="empty">조건에 맞는 지출 내역이 없습니다.</p>';
                 return;
             }
+            const days = new Map();
+            list.forEach(t => days.set(t.date, [...(days.get(t.date) || []), t]));
 
-            filteredTransactions.forEach(t => {
-                const li = document.createElement('li');
-                li.className = 'grid-row';
-                
-                const displayCardName = t.card ? t.card.replace(/^[0-9]+\.\s*/, '') : '카드없음';
-                const categoryName = t.category || '기타';
-                const storeName = t.store || '-';
-                
-                let itemHtml = `<span class="item-name">${t.item || '-'}</span>`;
-                if (t.isInstallment && t.totalMonths > 1) {
-                    itemHtml += `<span class="install-badge">${t.currentMonth}/${t.totalMonths}회차</span>`;
-                }
-                
-                const currentAmountStr = (t.amount || 0).toLocaleString();
-                let amountHtml = `<span class="amount">-${currentAmountStr}원</span>`;
-                if (t.isInstallment && t.originalAmount) {
-                    amountHtml += `<span class="original-amount">(원금: ${t.originalAmount.toLocaleString()}원)</span>`;
-                }
+            listEl.innerHTML = [...days].map(([date, items]) => {
+                const [y, m, d] = date.split('-').map(Number);
+                const weekday = '일월화수목금토'[new Date(y, m - 1, d).getDay()];
+                return `
+                    <h3 class="day-header"><span>${m}월 ${d}일 (${weekday})</span><span>${won(sumAmount(items))}원</span></h3>
+                    <ul>${items.map(renderRow).join('')}</ul>`;
+            }).join('');
+        }
 
-                // 구버전 데이터(groupId 없음) 호환 처리
-                const identifier = t.groupId || t.id;
-
-                li.innerHTML = `
-                    <span class="date">${t.date}</span>
-                    <span class="card-badge">${displayCardName}</span>
-                    <span class="category-badge">${categoryName}</span>
-                    <span class="store">${storeName}</span>
-                    <div class="item-cell">${itemHtml}</div>
-                    <div class="amount-cell">${amountHtml}</div>
-                    <div class="action-btns">
-                        <button class="edit-btn" onclick="editTransaction('${identifier}')">수정</button>
-                        <button class="delete-btn" onclick="deleteTransaction('${identifier}')">삭제</button>
+        function renderRow(t) {
+            const isInstall = t.isInstallment && t.totalMonths > 1;
+            const id = esc(t.groupId || t.id);
+            const label = esc(`${t.store || '-'} ${t.item || ''}`);
+            return `
+                <li class="grid-row">
+                    <div class="tags">
+                        <span class="card-name" style="--card-color: ${CARDS[cardName(t)] || '#8a9693'}">${esc(cardName(t))}</span>
+                        <span>${esc(categoryName(t))}</span>
                     </div>
-                `;
-                listEl.appendChild(li);
-            });
+                    <span class="store">${esc(t.store || '-')}</span>
+                    <div class="item-cell">${esc(t.item || '-')}${isInstall ? `<span class="install-badge">${esc(t.currentMonth)}/${esc(t.totalMonths)}회차</span>` : ''}</div>
+                    <div class="amount-cell">
+                        <span class="amount">${won(t.amount || 0)}원</span>
+                        ${isInstall && t.originalAmount ? `<span class="original-amount">(원금: ${won(t.originalAmount)}원)</span>` : ''}
+                    </div>
+                    <div class="action-btns">
+                        <button type="button" class="edit-btn" data-id="${id}" aria-label="${label} 수정">수정</button>
+                        <button type="button" class="delete-btn" data-id="${id}" aria-label="${label} 삭제">삭제</button>
+                    </div>
+                </li>`;
+        }
+        listEl.addEventListener('click', (e) => {
+            const button = e.target.closest('button');
+            if (!button) return;
+            if (button.classList.contains('edit-btn')) editTransaction(button.dataset.id);
+            else openDeleteModal(button.dataset.id);
+        });
+
+        // 통계 항목을 금액 내림차순으로 렌더링 (filterEl이 있으면 눌러서 거를 수 있음)
+        function renderStats(list, nameOf, total, targetEl, filterEl) {
+            const sums = new Map();
+            list.forEach(t => sums.set(nameOf(t), (sums.get(nameOf(t)) || 0) + (t.amount || 0)));
+            const sorted = [...sums].sort((a, b) => b[1] - a[1]);
+            const tag = filterEl ? 'button' : 'div';
+
+            targetEl.innerHTML = sorted.map(([name, amount]) => {
+                const percent = total ? amount / total * 100 : 0;
+                const isCard = filterEl === filterCardEl;
+                const attrs = filterEl ? `type="button" data-name="${esc(name)}" aria-pressed="${filterEl.value === name}"` : '';
+                return `
+                    <li><${tag} class="stat-row" ${attrs}>
+                        <span class="stat-name ${isCard ? 'card-name' : ''}" style="--card-color: ${CARDS[name] || '#8a9693'}">${esc(name)}</span>
+                        <span class="stat-amount">${won(amount)}원<small>${Math.round(percent)}%</small></span>
+                        <span class="bar"><i style="width: ${percent}%"></i></span>
+                    </${tag}></li>`;
+            }).join('') || '<li class="empty">해당 내역이 없습니다.</li>';
         }
 
-        // 총 지출 및 통계 패널 계산
-        function updateValues() {
-            const filteredTransactions = getFilteredTransactions();
-            
-            const expense = filteredTransactions.reduce((acc, t) => acc + (t.amount || 0), 0);
-            totalExpenseEl.innerText = expense.toLocaleString();
-
-            const categoryMap = {};
-            const cardMap = {};
-            const storeMap = {};
-
-            filteredTransactions.forEach(t => {
-                const cat = t.category || '기타';
-                const card = t.card ? t.card.replace(/^[0-9]+\.\s*/, '') : '미분류';
-                const store = t.store || '미상';
-                const amt = t.amount || 0;
-
-                categoryMap[cat] = (categoryMap[cat] || 0) + amt;
-                cardMap[card] = (cardMap[card] || 0) + amt;
-                storeMap[store] = (storeMap[store] || 0) + amt;
-            });
-
-            renderStats(categoryMap, categoryStatsEl);
-            renderStats(cardMap, cardStatsEl);
-            renderStats(storeMap, storeStatsEl);
-        }
-
-        // 통계 항목 내림차순 렌더링
-        function renderStats(dataMap, targetElement) {
-            targetElement.innerHTML = '';
-            const sortedData = Object.entries(dataMap).sort((a, b) => b[1] - a[1]);
-
-            if (sortedData.length === 0) {
-                targetElement.innerHTML = '<div class="empty-stat">해당 내역이 없습니다.</div>';
-                return;
-            }
-
-            sortedData.forEach(([name, amount]) => {
-                targetElement.innerHTML += `
-                    <li><span class="stat-name">${name}</span><span class="stat-amount">-${amount.toLocaleString()}원</span></li>
-                `;
-            });
-        }
-
-        // 내역 수정 모드 진입
-        window.editTransaction = function(identifier) {
-            let groupData = transactions.filter(t => t.groupId === identifier).sort((a, b) => new Date(a.date) - new Date(b.date));
-            if (groupData.length === 0) {
-                groupData = transactions.filter(t => t.id === identifier);
-            }
-            if (groupData.length === 0) return;
-            const t = groupData[0];
-
-            dateEl.value = t.date;
-            cardEl.value = t.card;
-            categoryEl.value = t.category;
-            storeEl.value = t.store || '';
-            itemEl.value = t.item || '';
-            
-            amountEl.value = t.isInstallment ? t.originalAmount : t.amount;
-            if (t.isInstallment) {
-                payTypeEl.value = 'install';
-                installMonthsEl.classList.add('show');
-                installMonthsEl.value = t.totalMonths;
-                installMonthsEl.required = true;
-            } else {
-                payTypeEl.value = 'lump';
-                installMonthsEl.classList.remove('show');
-                installMonthsEl.value = '';
-                installMonthsEl.required = false;
-            }
-
-            editingGroupId = identifier;
-            submitBtn.innerText = '내역 전체 수정하기';
-            submitBtn.classList.add('edit-mode');
-            cancelBtn.classList.add('show');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-        };
-
-        // 수정 취소 및 입력 폼 초기화
-        window.cancelEdit = function() {
-            editingGroupId = null;
-            submitBtn.innerText = '지출 내역 추가하기';
-            submitBtn.classList.remove('edit-mode');
-            cancelBtn.classList.remove('show');
-            itemEl.value = '';
-            storeEl.value = '';
-            amountEl.value = '';
-            payTypeEl.value = 'lump';
-            installMonthsEl.classList.remove('show');
-            installMonthsEl.value = '';
-            installMonthsEl.required = false;
-        };
-
-        // 삭제 확인 모달 열기
-        window.deleteTransaction = function(identifier) {
+        // ==========================================
+        // 삭제
+        // ==========================================
+        function openDeleteModal(identifier) {
+            const t = findGroup(identifier)[0];
+            if (!t) return;
             pendingDeleteIdentifier = identifier;
-            deleteModalEl.classList.add('show');
-        };
+            const isInstall = t.isInstallment && t.totalMonths > 1;
+            $('modal-message').textContent = `${t.store || '-'}, ${t.item || '-'}\n`
+                + (isInstall
+                    ? `${t.totalMonths}개월 할부 전체 ${won(t.originalAmount || 0)}원이 모든 달에서 삭제됩니다.`
+                    : `${t.date} 지출 ${won(t.amount || 0)}원이 삭제됩니다.`)
+                + '\n삭제하면 되돌릴 수 없습니다.';
+            deleteModalEl.showModal();
+        }
+        $('modal-cancel').addEventListener('click', () => deleteModalEl.close());
+        deleteModalEl.addEventListener('click', (e) => { if (e.target === deleteModalEl) deleteModalEl.close(); });
 
-        // 삭제 확인 모달 닫기
-        window.closeDeleteModal = function() {
-            pendingDeleteIdentifier = null;
-            deleteModalEl.classList.remove('show');
-        };
-
-        // 실제 삭제 실행
-        window.confirmDeleteTransaction = async function() {
+        $('modal-confirm').addEventListener('click', async () => {
             const identifier = pendingDeleteIdentifier;
-            closeDeleteModal();
-            if (!identifier) return;
+            deleteModalEl.close();
+            if (formFields.disabled || isOffline()) return;
 
             try {
+                const batch = db.batch();
+                await addGroupDeletes(batch, identifier);
+                await batch.commit();
                 if (editingGroupId === identifier) cancelEdit();
-                
-                const target = transactions.find(t => t.groupId === identifier || t.id === identifier);
-                if (!target) return;
-
-                if (target.groupId) {
-                    const batch = db.batch();
-                    const querySnapshot = await db.collection('expenses').where("groupId", "==", target.groupId).get();
-                    querySnapshot.forEach(doc => {
-                        batch.delete(doc.ref);
-                    });
-                    await batch.commit();
-                } else {
-                    await db.collection('expenses').doc(target.id).delete();
-                }
-
                 showToast("지출 내역이 삭제되었습니다.");
             } catch (error) {
                 console.error("삭제 에러:", error);
-                showToast("삭제에 실패했습니다.", true);
-            }
-        };
-
-        // 모달 배경 클릭 시 닫기
-        deleteModalEl.addEventListener('click', (e) => {
-            if (e.target === deleteModalEl) {
-                closeDeleteModal();
+                showToast("삭제하지 못했습니다. 다시 시도해주세요.", true);
             }
         });
+
+        updateAll();
     </script>
 </body>
 </html>
