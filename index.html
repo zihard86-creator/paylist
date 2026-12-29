@@ -24,9 +24,18 @@
         }
 
         * { box-sizing: border-box; }
+        [hidden] { display: none !important; }
         body { font-family: 'IBM Plex Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; color: var(--ink); background: var(--bg); margin: 0; padding: 20px; line-height: 1.5; }
         h1, h2, h3, h4, p, ul { margin: 0; padding: 0; }
         ul { list-style: none; }
+
+        /* 로그인 화면 및 계정 표시 */
+        .login { max-width: 420px; margin: 12vh auto 0; background: var(--green); color: white; border-radius: 10px; padding: 28px 24px; }
+        .login h1 { font-size: 24px; }
+        .login p { margin: 8px 0 20px; overflow-wrap: anywhere; }
+        .login button { background: white; color: var(--green); }
+        .account { max-width: 1300px; margin: 16px auto 0; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 12px; font-size: 14px; color: var(--muted); }
+        .account button { width: auto; height: 40px; background: var(--green-soft); color: var(--green-dark); font-size: 14px; }
 
         /* 데스크톱 레이아웃 */
         .layout-wrapper {
@@ -178,6 +187,14 @@
     </style>
 </head>
 <body>
+    <!-- 로그인 화면 -->
+    <section class="login" id="login">
+        <h1>지출 전용 가계부</h1>
+        <p id="login-message" role="status">로그인 상태를 확인하는 중입니다...</p>
+        <button type="button" id="login-btn" hidden>Google로 로그인</button>
+    </section>
+
+    <div id="ledger" hidden>
     <main class="layout-wrapper">
 
         <!-- 1. 월 이동 및 총 지출 -->
@@ -286,6 +303,11 @@
             <div class="list" id="list"><p class="empty">데이터를 불러오는 중입니다...</p></div>
         </section>
     </main>
+    <footer class="account">
+        <span id="account-email"></span>
+        <button type="button" id="logout-btn">로그아웃</button>
+    </footer>
+    </div>
 
     <!-- 삭제 확인 모달 -->
     <dialog id="delete-modal" aria-labelledby="modal-title">
@@ -302,6 +324,7 @@
 
     <!-- Firebase SDK -->
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
 
     <script>
@@ -336,6 +359,7 @@
 
         firebase.initializeApp(firebaseConfig);
         const db = firebase.firestore();
+        const auth = firebase.auth();
 
         // DOM 요소 참조
         const $ = (id) => document.getElementById(id);
@@ -638,8 +662,54 @@
         $('category-stats').addEventListener('click', (e) => filterByStat(e, filterCategoryEl));
         $('card-stats').addEventListener('click', (e) => filterByStat(e, filterCardEl));
 
+        // ==========================================
+        // 로그인 (볼 수 있는 계정은 Firebase 콘솔의 Firestore 규칙에서 정함)
+        // ==========================================
+        let signedIn = false;
+
+        function showLogin(message) {
+            $('ledger').hidden = true;
+            $('login').hidden = false;
+            $('login-btn').hidden = false;
+            $('login-message').textContent = message;
+        }
+
+        auth.onAuthStateChanged((user) => {
+            // 로그아웃하거나 계정이 바뀌면 화면에 남은 내역을 지우기 위해 새로 불러옴
+            if (signedIn) {
+                location.reload();
+                return;
+            }
+            if (!user) {
+                showLogin('허용된 계정으로 로그인하면 지출 내역을 볼 수 있습니다.');
+                return;
+            }
+            signedIn = true;
+            $('account-email').textContent = user.email;
+            $('login').hidden = true;
+            $('ledger').hidden = false;
+            subscribeExpenses(user);
+        });
+
+        $('login-btn').addEventListener('click', async () => {
+            const provider = new firebase.auth.GoogleAuthProvider();
+            provider.setCustomParameters({ prompt: 'select_account' });
+            try {
+                await auth.signInWithPopup(provider);
+            } catch (error) {
+                if (error.code === 'auth/popup-closed-by-user' || error.code === 'auth/cancelled-popup-request') return;
+                console.error("로그인 에러:", error);
+                $('login-message').textContent = {
+                    'auth/popup-blocked': '로그인 창이 차단되었습니다. 브라우저에서 팝업을 허용한 뒤 다시 눌러주세요.',
+                    'auth/operation-not-allowed': 'Firebase 콘솔에서 Google 로그인이 아직 켜져 있지 않습니다.',
+                    'auth/unauthorized-domain': `Firebase 콘솔의 승인된 도메인에 ${location.hostname}을(를) 추가해야 합니다.`
+                }[error.code] || `로그인하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해주세요. (${error.code})`;
+            }
+        });
+        $('logout-btn').addEventListener('click', () => auth.signOut());
+
         // Firebase 실시간 데이터 구독
-        db.collection('expenses')
+        const subscribeExpenses = (user) => db.collection('expenses')
             .orderBy('date', 'desc')
             .orderBy('createdAt', 'desc')
             .onSnapshot((snapshot) => {
@@ -651,6 +721,10 @@
                 updateAll();
             }, (error) => {
                 console.error("에러 발생:", error);
+                if (error.code === 'permission-denied') {
+                    showLogin(`${user.email} 계정은 이 가계부를 볼 수 없습니다. 허용된 계정으로 다시 로그인해주세요.`);
+                    return;
+                }
                 listEl.innerHTML = '<p class="empty">데이터를 불러올 수 없습니다. 인터넷 연결을 확인하고 새로고침해주세요.</p>';
                 showToast("데이터를 불러오지 못했습니다.", true);
             });
