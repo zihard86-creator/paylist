@@ -34,8 +34,10 @@
         .login h1 { font-size: 24px; }
         .login p { margin: 8px 0 20px; overflow-wrap: anywhere; }
         .login button { background: white; color: var(--green); }
-        .account { max-width: 1300px; margin: 16px auto 0; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 12px; font-size: 14px; color: var(--muted); }
-        .account button { width: auto; height: 40px; background: var(--green-soft); color: var(--green-dark); font-size: 14px; }
+        .account { max-width: 1300px; margin: 0 auto 10px; display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 14px; color: var(--muted); }
+        .account span { min-width: 0; overflow-wrap: anywhere; }
+        .account b { color: var(--ink); }
+        .account button { flex: none; width: auto; height: 40px; background: var(--green-soft); color: var(--green-dark); font-size: 14px; }
 
         /* 데스크톱 레이아웃 */
         .layout-wrapper {
@@ -195,6 +197,10 @@
     </section>
 
     <div id="ledger" hidden>
+    <div class="account">
+        <span><b id="account-email"></b> 계정으로 접속 중</span>
+        <button type="button" id="logout-btn">로그아웃</button>
+    </div>
     <main class="layout-wrapper">
 
         <!-- 1. 월 이동 및 총 지출 -->
@@ -303,10 +309,6 @@
             <div class="list" id="list"><p class="empty">데이터를 불러오는 중입니다...</p></div>
         </section>
     </main>
-    <footer class="account">
-        <span id="account-email"></span>
-        <button type="button" id="logout-btn">로그아웃</button>
-    </footer>
     </div>
 
     <!-- 삭제 확인 모달 -->
