@@ -110,6 +110,15 @@
         .bar i { display: block; height: 100%; min-width: 2px; background: var(--green); }
         .empty { color: var(--muted); font-size: 14px; padding: 14px 8px; }
 
+        /* 날짜 확인이 필요한 할부 */
+        .date-check { max-width: 1300px; margin: 0 auto 20px; background: var(--ochre-soft); }
+        .date-check p { font-size: 14px; margin-top: 4px; }
+        .date-check li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid #e3cd8f; margin-top: 12px; font-size: 14px; }
+        .date-check li + li { margin-top: 0; }
+        .date-check li > div { min-width: 0; overflow-wrap: anywhere; }
+        .date-check li span { display: block; }
+        .date-check button { flex: none; width: 64px; height: 40px; background: var(--ochre); color: white; font-size: 14px; }
+
         /* 결제 카드 색상 표시 */
         .card-name::before { content: ''; display: inline-block; width: 15px; height: 10px; border-radius: 2px; margin-right: 5px; background: var(--card-color, #8a9693); }
 
@@ -117,7 +126,7 @@
         .list-section-header { display: flex; justify-content: space-between; align-items: center; min-height: 40px; }
         #filter-reset { display: none; width: auto; height: 40px; background: var(--green-soft); color: var(--green-dark); font-size: 14px; }
         #filter-reset.show { display: block; }
-        .filter-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 12px 0 18px; }
+        .filter-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 12px 0 18px; }
         .filter-row select, .filter-row input { font-size: 16px; }
 
         /* 지출 내역: 좁으면 2단 요약, 넓으면 표 */
@@ -168,7 +177,7 @@
             .hero { grid-template-columns: 1fr; }
             .month-nav { justify-content: space-between; grid-row: 1; }
             .hero h1 { display: none; }
-            #form-fields, .filter-row { grid-template-columns: minmax(0, 1fr); }
+            #form-fields { grid-template-columns: minmax(0, 1fr); }
         }
 
         /* 토스트 알림 */
@@ -201,6 +210,11 @@
         <span><b id="account-email"></b> 계정으로 접속 중</span>
         <button type="button" id="logout-btn">로그아웃</button>
     </div>
+    <section class="date-check panel" id="date-check" hidden>
+        <h2 id="date-check-title"></h2>
+        <p>예전 버전의 오류로 일부 회차가 다른 달에 저장되었습니다. 수정을 눌러 날짜(첫 결제일)를 확인하고 저장하면 바로잡힙니다.</p>
+        <ul id="date-check-list"></ul>
+    </section>
     <main class="layout-wrapper">
 
         <!-- 1. 월 이동 및 총 지출 -->
@@ -295,7 +309,12 @@
                 <select id="filter-category" aria-label="지출 분류로 거르기">
                     <option value="all">전체 분류</option>
                 </select>
-                <input type="number" id="filter-amount" aria-label="금액으로 검색 (할부는 월 납입액 기준)" placeholder="금액 검색 (할부는 월 납입액)">
+                <select id="filter-pay" aria-label="결제 방식으로 거르기">
+                    <option value="all">일시불+할부</option>
+                    <option value="일시불">일시불만</option>
+                    <option value="할부">할부만</option>
+                </select>
+                <input type="number" id="filter-amount" aria-label="금액으로 검색 (할부는 월 납입액 기준)" placeholder="금액 검색">
             </div>
 
             <div class="grid-row list-header" aria-hidden="true">
@@ -384,6 +403,7 @@
         const monthSelectorEl = $('month-selector');
         const filterCardEl = $('filter-card');
         const filterCategoryEl = $('filter-category');
+        const filterPayEl = $('filter-pay');
         const filterAmountEl = $('filter-amount');
         const deleteModalEl = $('delete-modal');
         const toastEl = $('toast');
@@ -403,6 +423,7 @@
         const toDateStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         const cardName = (t) => (t.card || '카드없음').replace(/^[0-9]+\.\s*/, '');
         const categoryName = (t) => t.category || '기타';
+        const isInstallment = (t) => Boolean(t.isInstallment && t.totalMonths > 1);
         const parseAmount = () => parseInt(amountEl.value.replace(/,/g, ''), 10);
         // 구버전 데이터(groupId 없음) 호환 처리
         const findGroup = (identifier) => {
@@ -644,10 +665,12 @@
         $('next-month').addEventListener('click', () => { monthSelectorEl.value = shiftMonth(viewedMonth, 1); updateAll(); });
         filterCardEl.addEventListener('change', updateAll);
         filterCategoryEl.addEventListener('change', updateAll);
+        filterPayEl.addEventListener('change', updateAll);
         filterAmountEl.addEventListener('input', updateAll);
         $('filter-reset').addEventListener('click', () => {
             filterCardEl.value = 'all';
             filterCategoryEl.value = 'all';
+            filterPayEl.value = 'all';
             filterAmountEl.value = '';
             updateAll();
         });
@@ -735,12 +758,14 @@
         function getFilteredTransactions(month) {
             const cardFilter = filterCardEl.value;
             const categoryFilter = filterCategoryEl.value;
+            const payFilter = filterPayEl.value;
             const amountFilter = filterAmountEl.value;
 
             return transactions.filter(t => {
                 if (!t.date || !t.date.startsWith(month)) return false;
                 if (cardFilter !== 'all' && !cardName(t).includes(cardFilter)) return false;
                 if (categoryFilter !== 'all' && categoryName(t) !== categoryFilter) return false;
+                if (payFilter !== 'all' && (payFilter === '할부') !== isInstallment(t)) return false;
                 if (amountFilter && !(t.amount || 0).toString().includes(amountFilter)) return false;
                 return true;
             });
@@ -754,12 +779,14 @@
             const filters = [
                 filterCategoryEl.value !== 'all' && filterCategoryEl.value,
                 filterCardEl.value !== 'all' && filterCardEl.value,
+                filterPayEl.value !== 'all' && filterPayEl.value,
                 filterAmountEl.value && `금액 ${filterAmountEl.value}`
             ].filter(Boolean);
             $('filter-reset').classList.toggle('show', filters.length > 0);
             $('total-label').textContent = `${Number(viewedMonth.substring(5))}월 지출` + (filters.length ? ` (${filters.join(', ')})` : '');
             if (!loaded) return;
 
+            renderDateCheck();
             const current = getFilteredTransactions(viewedMonth);
             const total = sumAmount(current);
             $('total-expense').textContent = won(total);
@@ -770,6 +797,33 @@
             renderStats(current, cardName, total, $('card-stats'), filterCardEl);
             renderStats(current, t => t.store || '미상', total, $('store-stats'));
         }
+
+        // 1회차 날짜로 다시 계산한 청구일과 다르게 저장된 할부를 모든 달에서 찾아 표시
+        function renderDateCheck() {
+            const wrongGroups = transactions.filter(t => isInstallment(t) && t.groupId && t.currentMonth === 1).map(first => {
+                const expected = splitPayment(first.date, first.originalAmount || 0, first.totalMonths);
+                const wrong = findGroup(first.groupId)
+                    .filter(t => expected[t.currentMonth - 1] && t.date !== expected[t.currentMonth - 1].date)
+                    .map(t => `${t.currentMonth}회차 ${t.date} → ${expected[t.currentMonth - 1].date}`);
+                return { first, wrong };
+            }).filter(g => g.wrong.length > 0);
+
+            $('date-check').hidden = wrongGroups.length === 0;
+            $('date-check-title').textContent = `날짜 확인이 필요한 할부 ${wrongGroups.length}건`;
+            $('date-check-list').innerHTML = wrongGroups.map(({ first, wrong }) => `
+                <li>
+                    <div>
+                        <b>${esc(first.store || '-')}, ${esc(first.item || '-')}</b>
+                        <span>${esc(cardName(first))}, ${esc(first.date)} 결제, ${won(first.originalAmount || 0)}원 ${esc(first.totalMonths)}개월</span>
+                        <span>${esc(wrong.slice(0, 3).join(', '))}${wrong.length > 3 ? ` 외 ${wrong.length - 3}개 회차` : ''}</span>
+                    </div>
+                    <button type="button" data-id="${esc(first.groupId)}">수정</button>
+                </li>`).join('');
+        }
+        $('date-check-list').addEventListener('click', (e) => {
+            const button = e.target.closest('button');
+            if (button) editTransaction(button.dataset.id);
+        });
 
         // 지난달 전체 금액과 비교 (같은 필터 조건)
         function renderCompare(total) {
@@ -799,7 +853,7 @@
         }
 
         function renderRow(t) {
-            const isInstall = t.isInstallment && t.totalMonths > 1;
+            const isInstall = isInstallment(t);
             const id = esc(t.groupId || t.id);
             const label = esc(`${t.store || '-'} ${t.item || ''}`);
             return `
@@ -854,7 +908,7 @@
             const t = findGroup(identifier)[0];
             if (!t) return;
             pendingDeleteIdentifier = identifier;
-            const isInstall = t.isInstallment && t.totalMonths > 1;
+            const isInstall = isInstallment(t);
             $('modal-message').textContent = `${t.store || '-'}, ${t.item || '-'}\n`
                 + (isInstall
                     ? `${t.totalMonths}개월 할부 전체 ${won(t.originalAmount || 0)}원이 모든 달에서 삭제됩니다.`
